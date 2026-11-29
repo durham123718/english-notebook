@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>랜덤 큐브 매트릭스</title>
+<style>
+:root{--surface:#ffffff;--panel:#f6f7f9;--text:#191919;--text2:#666666;--line:#dcdfe4;
+  --det:#257de0;--nondet:#f47230;--empty:#9aa0a6;--detBg:#dbe9fa;--nondetBg:#fde4d6;--emptyBg:#eceef0}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--surface:#191919;--panel:#222326;--text:#efefef;--text2:#9c9c9c;--line:#34363a;
+  --det:#338ced;--nondet:#e76624;--empty:#7b8087;--detBg:#1f3550;--nondetBg:#4a2c1d;--emptyBg:#2c2e31}}
+:root[data-theme="dark"]{--surface:#191919;--panel:#222326;--text:#efefef;--text2:#9c9c9c;--line:#34363a;
+  --det:#338ced;--nondet:#e76624;--empty:#7b8087;--detBg:#1f3550;--nondetBg:#4a2c1d;--emptyBg:#2c2e31}
+*{box-sizing:border-box}
+body{margin:0;background:var(--surface);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",sans-serif;padding:20px 16px 40px}
+.wrap{max-width:900px;margin:0 auto}
+h1{font-size:22px;margin:0 0 6px}
+.sub{color:var(--text2);font-size:14px;line-height:1.55;margin:0 0 14px}
+.axes{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}
+.axes span{font-size:13px;background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:5px 10px}
+.legend{display:flex;flex-wrap:wrap;gap:14px;font-size:13px;color:var(--text2);margin:0 0 6px}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+.controls{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0 4px}
+button{font:inherit;font-size:13px;padding:7px 12px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--text);cursor:pointer}
+button[aria-pressed="true"]{border-color:var(--det);color:var(--det);font-weight:600}
+.stage{height:var(--stageH);display:flex;align-items:center;justify-content:center;perspective:1100px;touch-action:none;user-select:none;cursor:grab;overflow:hidden}
+.stage:active{cursor:grabbing}
+.world{position:relative;width:0;height:0;transform-style:preserve-3d}
+.cell{position:absolute;transform-style:preserve-3d;transition:transform .45s ease}
+.face{position:absolute;width:var(--s);height:var(--s);left:calc(var(--s)/-2);top:calc(var(--s)/-2);border:2px solid var(--c);background:var(--bg);
+  display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:6px;font-size:var(--fs);line-height:1.25;color:var(--text);backface-visibility:hidden;border-radius:6px}
+.face b{font-size:calc(var(--fs)*1.08);display:block;margin-bottom:3px}
+.face small{color:var(--text2);font-size:calc(var(--fs)*.82)}
+.cell.sel .face{border-width:3px;box-shadow:0 0 0 3px var(--surface) inset}
+.axis{position:absolute;transform-style:preserve-3d;font-size:13px;font-weight:700;color:var(--text2);white-space:nowrap;pointer-events:none}
+.axis span{display:block;transform:translate(-50%,-50%)}
+.axis.r span{transform:translate(-100%,-50%)}
+.hint{font-size:12px;color:var(--text2);text-align:center;margin:0 0 10px}
+.detail{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;margin-top:6px;min-height:120px}
+.detail h2{font-size:18px;margin:0 0 8px}
+.tags{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
+.tag{font-size:12px;border-radius:999px;padding:3px 9px;border:1px solid var(--line);background:var(--surface)}
+.detail p{margin:0 0 8px;line-height:1.6;font-size:14px}
+.detail ul{margin:0;padding-left:18px;font-size:14px;line-height:1.6}
+h3{font-size:16px;margin:26px 0 8px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media (max-width:640px){.grid2{grid-template-columns:1fr}}
+table{width:100%;border-collapse:collapse;font-size:13px}
+caption{text-align:left;font-weight:700;font-size:14px;margin-bottom:6px}
+th,td{border:1px solid var(--line);padding:7px;vertical-align:top;text-align:left}
+th{background:var(--panel);color:var(--text2);font-weight:600}
+td button{all:unset;cursor:pointer;color:var(--text);text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:3px}
+.note{font-size:13px;color:var(--text2);line-height:1.6;margin-top:14px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>랜덤 큐브 매트릭스</h1>
+  <p class="sub">세 가지 질문으로 "예측할 수 없음"을 8칸으로 나눴어요. 큐브를 <b>드래그해서 돌리고</b>, 칸을 <b>눌러서</b> 설명을 보세요.</p>
+  <div class="axes">
+    <span>↔ 가로: <b>결정되어 있나?</b> (자연이 답을 정해 놨나)</span>
+    <span>↕ 세로: <b>현실적으로 예측 가능한가?</b> (시간·정보·측정)</span>
+    <span>⤢ 앞뒤: <b>계산 가능한가?</b> (원리적으로 구하는 알고리즘이 있나)</span>
+  </div>
+  <div class="legend">
+    <span><i style="background:var(--det)"></i>결정되어 있음</span>
+    <span><i style="background:var(--nondet)"></i>결정 안 됨 (진짜 랜덤)</span>
+    <span><i style="background:var(--empty)"></i>알려진 예 없음 / 사고실험</span>
+  </div>
+  <div class="controls">
+    <button id="explode" aria-pressed="true">칸 벌리기</button>
+    <button id="reset">각도 초기화</button>
+    <button id="spin" aria-pressed="false">자동 회전</button>
+  </div>
+  <div class="stage" id="stage" aria-label="3D 큐브. 아래 표에서도 같은 내용을 볼 수 있어요.">
+    <div class="world" id="world"></div>
+  </div>
+  <p class="hint">드래그 = 회전 · 칸 누르기 = 설명 · 아래 표도 같은 내용이에요</p>
+  <div class="detail" id="detail" aria-live="polite"></div>
+
+  <h3>표로 보기 (펼친 큐브)</h3>
+  <div class="grid2" id="tables"></div>
+  <p class="note">
+    ※ "결정 안 됨"인 칸에서 <b>계산 가능</b>은 "개별 결과"가 아니라 <b>확률 규칙</b>을 계산할 수 있는지를 뜻해요. (양자역학은 결과 하나하나는 랜덤이지만 확률은 정확히 계산해요.)<br>
+    ※ 계산이 원리적으로 불가능하면 현실적으로도 일반적인 예측은 불가능해요. 그래서 "계산 불가 + 예측 가능" 칸은 <b>개별 사례</b>에서만 성립해요.
+  </p>
+</div>
+<script>
+(function(){
+const CELLS = [
+ {id:"DCP", d:1,c:1,p:1, k:"det", name:"정상 과학", short:"행성 궤도", title:"결정됨 · 계산 가능 · 예측 가능",
+  desc:"규칙이 있고, 계산할 수 있고, 실제로도 맞힐 수 있는 영역이에요. 과학과 공학이 대부분 여기서 일해요.",
+  ex:["행성 궤도, 일식·월식 날짜","포물선 운동, 다리 설계","시드(seed)를 알고 있는 의사난수: 다음 숫자를 100% 맞힘"]},
+ {id:"DCN", d:1,c:1,p:0, k:"det", name:"카오스·의사난수", short:"날씨, 암호", title:"결정됨 · 계산 가능 · 현실적으로 예측 불가",
+  desc:"원리적으로는 답이 정해져 있고 계산도 가능한데, 정보·측정·시간이 부족해서 실제로는 못 맞혀요. '랜덤처럼 보이는 비랜덤'이 대부분 여기예요.",
+  ex:["카오스: 날씨, 이중 진자 (초기값 오차가 폭발)","의사난수 (시드를 모를 때)","암호 해독: 계산은 가능하지만 우주 나이보다 오래 걸림 (계산 복잡도)","동전 던지기: 물리 법칙대로지만 변수가 너무 많음","Rule 30: 지름길이 없어서 끝까지 돌려 봐야 앎 (계산 환원 불가능)"]},
+ {id:"DNP", d:1,c:0,p:1, k:"det", name:"개별 사례만", short:"특정 프로그램", title:"결정됨 · 계산 불가 · (개별 사례는) 예측 가능",
+  desc:"모든 경우를 푸는 일반 알고리즘은 없지만, 특정 사례 하나는 사람이 쉽게 답을 알 수 있어요. 그래서 이 칸은 '일반적으로는 비어 있고, 개별 사례로만 채워지는' 칸이에요.",
+  ex:["정지 문제 전체는 계산 불가지만, 'while(true){}'가 안 끝난다는 건 누구나 앎","Busy Beaver 값: 작은 n(1~5)은 알려져 있음"]},
+ {id:"DNN", d:1,c:0,p:0, k:"det", name:"계산 불가", short:"정지 문제", title:"결정됨 · 계산 불가 · 예측 불가",
+  desc:"답은 정해져 있는데, 시간이 무한히 있어도 그 답을 구하는 알고리즘이 원리적으로 존재하지 않아요. 랜덤과는 다른 종류의 '알 수 없음'이에요.",
+  ex:["튜링의 정지 문제","Busy Beaver 함수 (큰 n)","차이틴의 Ω: 정해진 수인데 자릿수를 계산할 수 없음","괴델: 참이지만 증명할 수 없는 명제"]},
+ {id:"NCP", d:0,c:1,p:1, k:"nondet", name:"통계적 예측", short:"반감기", title:"결정 안 됨 · 확률 계산 가능 · 집단으로는 예측 가능",
+  desc:"하나하나는 진짜 랜덤인데, 많이 모이면 확률 법칙대로 아주 정확하게 맞아요. 큰 수의 법칙이 랜덤을 예측 가능하게 바꿔요.",
+  ex:["방사성 원소의 반감기 (원자 1개는 랜덤, 1g은 정확)","양자 실험의 측정 분포 (확률은 정밀하게 계산됨)"]},
+ {id:"NCN", d:0,c:1,p:0, k:"nondet", name:"진짜 랜덤", short:"양자 측정", title:"결정 안 됨 · 확률 계산 가능 · 개별 결과 예측 불가",
+  desc:"표준 양자역학에서 개별 측정 결과는 원리적으로 정해져 있지 않아요. 확률은 계산하지만 '이번에 뭐가 나올지'는 아무도 몰라요.",
+  ex:["원자 1개가 언제 붕괴할지","광자가 편광판을 통과할지 말지","양자 난수 생성기 (QRNG)","※ '진짜 랜덤'인지는 데이터만으로 증명 불가 → 벨 실험 같은 이론·실험이 근거"]},
+ {id:"NNP", d:0,c:0,p:1, k:"empty", name:"알려진 예 없음", short:"빈 칸", title:"결정 안 됨 · 계산 불가 · 예측 가능",
+  desc:"확률 규칙조차 계산할 수 없는데 현실적으로 맞힐 수 있다는 건 모순에 가까워요. 알려진 예가 없는 칸이에요.",
+  ex:["(알려진 예 없음)"]},
+ {id:"NNN", d:0,c:0,p:0, k:"empty", name:"사고실험", short:"Ω 동전", title:"결정 안 됨 · 계산 불가 · 예측 불가",
+  desc:"진짜 랜덤인데, 그 확률 자체도 계산할 수 없는 경우예요. 이론적으로만 생각해 볼 수 있어요.",
+  ex:["앞면 확률이 차이틴의 Ω인 동전 (사고실험)","나이트의 불확실성: 확률 자체를 모르는 상황 (금융·경제의 '모르는 모름')"]},
+];
+const color = k => k==="det"?["var(--det)","var(--detBg)"]:k==="nondet"?["var(--nondet)","var(--nondetBg)"]:["var(--empty)","var(--emptyBg)"];
+const stage=document.getElementById('stage'), world=document.getElementById('world'), detail=document.getElementById('detail');
+let S, gapOn=true, rx=-20, ry=-22, spin=false, sel="DCN";
+function sizes(){const w=Math.min(stage.clientWidth||600,900);S=Math.round(Math.max(66,Math.min(130,(w-120)/4.0)));
+  document.documentElement.style.setProperty('--s',S+'px');document.documentElement.style.setProperty('--fs',(S/9.5).toFixed(1)+'px');
+  document.documentElement.style.setProperty('--stageH',Math.round(S*4.6)+'px')}
+function build(){sizes();world.innerHTML='';
+  const G=gapOn?S*0.42:S*0.04, off=(S+G)/2;
+  CELLS.forEach(c=>{const [bd,bg]=color(c.k);
+    const x=(c.d?-1:1)*off, y=(c.p?-1:1)*off, z=(c.c?1:-1)*off;
+    const cell=document.createElement('div');cell.className='cell'+(c.id===sel?' sel':'');cell.dataset.id=c.id;
+    cell.style.transform=`translate3d(${x}px,${y}px,${z}px)`;
+    const faces=[`rotateY(0deg)`,`rotateY(180deg)`,`rotateY(90deg)`,`rotateY(-90deg)`,`rotateX(90deg)`,`rotateX(-90deg)`];
+    faces.forEach(r=>{const f=document.createElement('div');f.className='face';f.style.setProperty('--c',bd);f.style.setProperty('--bg',bg);
+      f.style.transform=`${r} translateZ(${S/2}px)`;f.innerHTML=`<b>${c.name}</b><small>${c.short}</small>`;cell.appendChild(f)});
+    cell.addEventListener('click',e=>{if(moved)return;show(c.id)});world.appendChild(cell)});
+  const R=off+S*0.5+28;
+  const ax=(txt,x,y,z,right)=>{const a=document.createElement('div');a.className='axis'+(right?' r':'');a.style.transform=`translate3d(${x}px,${y}px,${z}px) rotateY(${-ry}deg) rotateX(${-rx}deg)`;a.innerHTML=`<span>${txt}</span>`;a.dataset.p=[x,y,z].join(',');world.appendChild(a)};
+  const ZF=off+S*0.6;ax('결정 ✅',-off,R,ZF);ax('결정 ❌',off,R,ZF);
+  const XL=-(off+S*0.5)-6;ax('예측 ✅',XL,-off,ZF,1);ax('예측 ❌',XL,off,ZF,1);
+  ax('계산 ✅',R+10,R-10,off);ax('계산 ❌',R+10,R-10,-off);
+  apply()}
+function apply(){world.style.transform=`rotateX(${rx}deg) rotateY(${ry}deg)`;
+  world.querySelectorAll('.axis').forEach(a=>{const [x,y,z]=a.dataset.p.split(',');a.style.transform=`translate3d(${x}px,${y}px,${z}px) rotateY(${-ry}deg) rotateX(${-rx}deg)`})}
+function show(id){sel=id;const c=CELLS.find(x=>x.id===id);const [bd]=color(c.k);
+  world.querySelectorAll('.cell').forEach(el=>el.classList.toggle('sel',el.dataset.id===id));
+  const t=(on,a,b)=>`<span class="tag">${on?'✅ '+a:'❌ '+b}</span>`;
+  detail.style.borderColor=bd;
+  detail.innerHTML=`<h2>${c.name}</h2><div class="tags">${t(c.d,'결정됨','결정 안 됨')}${t(c.c,c.d?'계산 가능':'확률 계산 가능',c.d?'계산 불가':'확률도 계산 불가')}${t(c.p,'예측 가능','예측 불가')}</div><p>${c.desc}</p><ul>${c.ex.map(e=>`<li>${e}</li>`).join('')}</ul>`}
+// drag
+let drag=null,moved=false;
+stage.addEventListener('pointerdown',e=>{drag={x:e.clientX,y:e.clientY,rx,ry};moved=false;stage.setPointerCapture(e.pointerId)});
+stage.addEventListener('pointermove',e=>{if(!drag)return;const dx=e.clientX-drag.x,dy=e.clientY-drag.y;if(Math.abs(dx)+Math.abs(dy)>4)moved=true;
+  ry=drag.ry+dx*0.45;rx=Math.max(-80,Math.min(80,drag.rx-dy*0.45));apply()});
+const end=e=>{if(drag&&!moved){const el=document.elementFromPoint(e.clientX,e.clientY);const cell=el&&el.closest('.cell');if(cell)show(cell.dataset.id)}drag=null;setTimeout(()=>moved=false,0)};
+stage.addEventListener('pointerup',end);stage.addEventListener('pointercancel',()=>{drag=null});
+document.getElementById('explode').onclick=e=>{gapOn=!gapOn;e.target.setAttribute('aria-pressed',gapOn);build()};
+document.getElementById('reset').onclick=()=>{rx=-20;ry=-22;apply()};
+const sp=document.getElementById('spin');sp.onclick=()=>{spin=!spin;sp.setAttribute('aria-pressed',spin)};
+(function loop(){if(spin&&!drag){ry+=0.35;apply()}requestAnimationFrame(loop)})();
+addEventListener('resize',()=>{clearTimeout(window._r);window._r=setTimeout(build,150)});
+// tables
+const tbl=document.getElementById('tables');
+[1,0].forEach(cv=>{const rows=[1,0].map(p=>`<tr><th>${p?'예측 가능 ✅':'예측 불가 ❌'}</th>${[1,0].map(d=>{const c=CELLS.find(x=>x.d===d&&x.c===cv&&x.p===p);return `<td><button data-id="${c.id}">${c.name}</button><br><span style="color:var(--text2)">${c.short}</span></td>`}).join('')}</tr>`).join('');
+  tbl.insertAdjacentHTML('beforeend',`<table><caption>${cv?'계산 가능 ✅ (앞쪽 층)':'계산 불가 ❌ (뒤쪽 층)'}</caption><thead><tr><th></th><th>결정됨 ✅</th><th>결정 안 됨 ❌</th></tr></thead><tbody>${rows}</tbody></table>`)});
+tbl.addEventListener('click',e=>{const b=e.target.closest('button[data-id]');if(b){show(b.dataset.id);detail.scrollIntoView({behavior:'smooth',block:'nearest'})}});
+build();show(sel);
+})();
+</script>
+</body>
+</html>

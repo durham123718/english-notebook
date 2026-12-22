@@ -408,7 +408,7 @@ function speak(texts, done) {
     if (n >= queue.length) { done && done(); return; }
     const u = new SpeechSynthesisUtterance(queue[n++]);
     const v = tts.voices.find(v => v.name === $("ttsVoice").value) || tts.voices[0];
-    if (v) { u.voice = v; u.lang = v.lang; } else u.lang = "en-US";
+    u.lang = v ? v.lang : "en-US"; if (v) try { u.voice = v; } catch {}
     u.rate = +$("ttsRate").value;
     u.onend = () => setTimeout(next, 350);
     u.onerror = e => { if (e.error !== "interrupted" && e.error !== "canceled") next(); };

@@ -374,11 +374,26 @@ function ttsPrefs() { try { return JSON.parse(localStorage.getItem("english-note
 function ttsSave() { try { localStorage.setItem("english-notebook-tts", JSON.stringify({ mode: $("ttsMode").value, rate: $("ttsRate").value, voice: $("ttsVoice").value, repeat: $("ttsRepeat").checked })); } catch {} }
 function loadVoices() {
   if (!synth) return;
-  tts.voices = synth.getVoices().filter(v => /^en/i.test(v.lang));
+  tts.voices = synth.getVoices().filter(v => /^en/i.test(v.lang)).sort((a, b) => voiceScore(b) - voiceScore(a));
   const sel = $("ttsVoice"), want = ttsPrefs().voice || sel.value; sel.textContent = "";
-  sel.append(el("option", { value: "", text: "기본 영어 음성" }));
-  for (const v of tts.voices) sel.append(el("option", { value: v.name, text: `${v.name} (${v.lang})` }));
+  sel.append(el("option", { value: "", text: tts.voices[0] ? `자동: 가장 자연스러운 음성 (${tts.voices[0].name})` : "기본 영어 음성" }));
+  for (const v of tts.voices) sel.append(el("option", { value: v.name, text: `${voiceScore(v) >= 60 ? "⭐ " : ""}${v.name} (${v.lang})` }));
   if ([...sel.options].some(o => o.value === want)) sel.value = want;
+}
+// neural / premium voices sound human; novelty and compact voices sound robotic
+function voiceScore(v) {
+  const n = v.name; let sc = 0;
+  if (/Natural|Neural/i.test(n)) sc += 100;          // Edge: "Microsoft Aria Online (Natural)"
+  if (/Premium/i.test(n)) sc += 90;                  // Apple premium Siri-quality voices
+  if (/Enhanced/i.test(n)) sc += 80;
+  if (/Siri/i.test(n)) sc += 75;
+  if (/Online/i.test(n)) sc += 40;
+  if (/^Google/i.test(n)) sc += 60;                  // Chrome cloud voices
+  if (/^(Ava|Zoe|Evan|Nathan|Noelle|Allison|Samantha|Serena|Daniel|Karen|Moira|Tom)\b/.test(n)) sc += 20;
+  if (/Albert|Bad News|Bahh|Bells|Boing|Bubbles|Cellos|Good News|Jester|Organ|Superstar|Trinoids|Whisper|Wobble|Zarvox|Fred|Junior|Ralph|Kathy|Grandma|Grandpa|Rocko|Shelley|Flo|Eddy|Reed|Sandy|espeak/i.test(n)) sc -= 200;
+  if (/compact/i.test(v.voiceURI || "")) sc -= 30;
+  if (/en-US|en-GB/i.test(v.lang)) sc += 5;
+  return sc;
 }
 function lines(i) {
   const m = $("ttsMode").value, out = [];
@@ -392,7 +407,7 @@ function speak(texts, done) {
   const next = () => {
     if (n >= queue.length) { done && done(); return; }
     const u = new SpeechSynthesisUtterance(queue[n++]);
-    const v = tts.voices.find(v => v.name === $("ttsVoice").value);
+    const v = tts.voices.find(v => v.name === $("ttsVoice").value) || tts.voices[0];
     if (v) { u.voice = v; u.lang = v.lang; } else u.lang = "en-US";
     u.rate = +$("ttsRate").value;
     u.onend = () => setTimeout(next, 350);

@@ -118,6 +118,10 @@ input:focus-visible,textarea:focus-visible,select:focus-visible,button:focus-vis
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 body{margin:0}
+.tts{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:12px;background:var(--surface);border:1px solid var(--line);border-radius:10px}
+.tts select{width:auto}.tts .info{font-size:13px;color:var(--muted)}
+.say{border:1px solid var(--line);background:transparent;border-radius:999px;padding:2px 10px;cursor:pointer;font-size:14px}
+.entry.speaking{outline:2px solid var(--accent);outline-offset:4px}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -185,6 +189,16 @@ body{margin:0}
       <input class="grow" id="search" type="search" placeholder="Search phrases">
     </div>
 
+    <div class="tts" id="tts">
+      <button class="btn primary" id="ttsPlay" type="button">▶ 전체 자동재생</button>
+      <button class="btn" id="ttsPause" type="button" disabled>⏸ 일시정지</button>
+      <button class="btn" id="ttsStop" type="button" disabled>⏹ 정지</button>
+      <select id="ttsMode" aria-label="What to read"><option value="better">자연스러운 문장만</option><option value="both">내 문장 → 자연스러운 문장</option><option value="alt">자연스러운 문장 + Also say</option></select>
+      <select id="ttsRate" aria-label="Speed"><option value="0.7">0.7×</option><option value="0.85">0.85×</option><option value="1" selected>1×</option><option value="1.2">1.2×</option></select>
+      <select id="ttsVoice" aria-label="Voice"></select>
+      <label class="info"><input type="checkbox" id="ttsRepeat"> 2번씩</label>
+      <span class="info" id="ttsInfo"></span>
+    </div>
     <div class="pager" id="pagerTop" hidden></div>
     <div class="list" id="list">
       
@@ -341,16 +355,95 @@ function renderList() {
       setTimeout(() => { del.classList.remove("armed"); del.textContent = "Delete"; }, 3000);
     });
     if (!canWrite) del.hidden = true;
-    list.append(el("article", { class: "entry" },
+    list.append(el("article", { class: "entry" + (tts.cur === i.id ? " speaking" : ""), "data-id": i.id },
       el("div", { class: "said", text: i.said }),
       el("div", { class: "better", text: i.better }),
       i.why ? el("p", { class: "why", text: i.why }) : null,
       ...extras(i),
       el("div", { class: "meta" },
+        el("button", { class: "say", type: "button", title: "Listen", text: "🔊", onclick: () => playOne(i) }),
         el("span", { class: "cat", text: CATS[i.category] || i.category }), status,
         el("span", { class: "spacer" }), del)));
   }
 }
+
+// listening (Web Speech API)
+const tts = { on: false, paused: false, idx: 0, rows: [], cur: null, voices: [] };
+const synth = window.speechSynthesis;
+function ttsPrefs() { try { return JSON.parse(localStorage.getItem("english-notebook-tts")) || {}; } catch { return {}; } }
+function ttsSave() { try { localStorage.setItem("english-notebook-tts", JSON.stringify({ mode: $("ttsMode").value, rate: $("ttsRate").value, voice: $("ttsVoice").value, repeat: $("ttsRepeat").checked })); } catch {} }
+function loadVoices() {
+  if (!synth) return;
+  tts.voices = synth.getVoices().filter(v => /^en/i.test(v.lang));
+  const sel = $("ttsVoice"), want = ttsPrefs().voice || sel.value; sel.textContent = "";
+  sel.append(el("option", { value: "", text: "기본 영어 음성" }));
+  for (const v of tts.voices) sel.append(el("option", { value: v.name, text: `${v.name} (${v.lang})` }));
+  if ([...sel.options].some(o => o.value === want)) sel.value = want;
+}
+function lines(i) {
+  const m = $("ttsMode").value, out = [];
+  if (m === "both" && i.said) out.push(i.said);
+  out.push(i.better);
+  if (m === "alt" && Array.isArray(i.alt)) out.push(...i.alt);
+  return $("ttsRepeat").checked ? out.flatMap(t => [t, t]) : out;
+}
+function speak(texts, done) {
+  const queue = texts.filter(Boolean); let n = 0;
+  const next = () => {
+    if (n >= queue.length) { done && done(); return; }
+    const u = new SpeechSynthesisUtterance(queue[n++]);
+    const v = tts.voices.find(v => v.name === $("ttsVoice").value);
+    if (v) { u.voice = v; u.lang = v.lang; } else u.lang = "en-US";
+    u.rate = +$("ttsRate").value;
+    u.onend = () => setTimeout(next, 350);
+    u.onerror = e => { if (e.error !== "interrupted" && e.error !== "canceled") next(); };
+    synth.speak(u);
+  };
+  next();
+}
+function mark(id) {
+  tts.cur = id;
+  document.querySelectorAll(".entry.speaking").forEach(n => n.classList.remove("speaking"));
+  const n = id && document.querySelector(`.entry[data-id="${CSS.escape(id)}"]`);
+  if (n) { n.classList.add("speaking"); n.scrollIntoView({ behavior: "smooth", block: "center" }); }
+}
+function playOne(i) {
+  if (!synth) return notice("이 브라우저는 음성 재생을 지원하지 않아요.");
+  stopAll(); mark(i.id); speak(lines(i), () => mark(null));
+}
+function ttsButtons() {
+  $("ttsPlay").textContent = tts.on && tts.paused ? "▶ 이어서 재생" : "▶ 전체 자동재생";
+  $("ttsPause").disabled = !tts.on || tts.paused; $("ttsStop").disabled = !tts.on;
+  $("ttsInfo").textContent = tts.on ? `${tts.idx + 1} / ${tts.rows.length}` : "";
+}
+function playStep() {
+  if (!tts.on) return;
+  if (tts.idx >= tts.rows.length) { stopAll(); return; }
+  const i = tts.rows[tts.idx], pos = items.length ? visible().findIndex(r => r.id === i.id) : -1;
+  if (pos >= 0) { // move to the page holding this entry
+    const total = visible().length;
+    for (let p = 1; ; p++) { page = p; const b = pageBounds(total); if (pos < b.end || p >= b.pages) break; }
+    if (!document.querySelector(`.entry[data-id="${CSS.escape(i.id)}"]`)) renderList();
+  }
+  mark(i.id); ttsButtons();
+  speak(lines(i), () => { if (!tts.on || tts.paused) return; tts.idx++; playStep(); });
+}
+function stopAll() {
+  tts.on = false; tts.paused = false; if (synth) synth.cancel(); mark(null); ttsButtons();
+}
+$("ttsPlay").addEventListener("click", () => {
+  if (!synth) return notice("이 브라우저는 음성 재생을 지원하지 않아요.");
+  if (tts.on && tts.paused) { tts.paused = false; synth.cancel(); playStep(); return; } // restart current entry
+  stopAll();
+  const rows = visible(), b = pageBounds(rows.length);
+  tts.rows = rows; tts.idx = Math.min(b.start, Math.max(0, rows.length - 1)); tts.on = true;
+  if (rows.length) playStep(); else stopAll();
+});
+$("ttsPause").addEventListener("click", () => { tts.paused = true; synth.cancel(); ttsButtons(); });
+$("ttsStop").addEventListener("click", stopAll);
+{ const p = ttsPrefs(); if (p.mode) $("ttsMode").value = p.mode; if (p.rate) $("ttsRate").value = p.rate; $("ttsRepeat").checked = !!p.repeat; }
+for (const id of ["ttsMode", "ttsRate", "ttsVoice", "ttsRepeat"]) $(id).addEventListener("change", ttsSave);
+if (synth) { loadVoices(); synth.addEventListener?.("voiceschanged", loadVoices); } else $("tts").hidden = true;
 
 // drill
 function pickDrill() {

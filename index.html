@@ -197,6 +197,7 @@ body{margin:0}
       <select id="ttsRate" aria-label="Speed"><option value="0.7">0.7×</option><option value="0.85">0.85×</option><option value="1" selected>1×</option><option value="1.2">1.2×</option></select>
       <select id="ttsVoice" aria-label="Voice"></select>
       <label class="info"><input type="checkbox" id="ttsRepeat"> 2번씩</label>
+      <label class="info" title="끄면 화면은 그대로 두고 소리만 다음 문장으로 넘어가요"><input type="checkbox" id="ttsFollow"> 화면 따라가기</label>
       <span class="info" id="ttsInfo"></span>
     </div>
     <div class="pager" id="pagerTop" hidden></div>
@@ -371,7 +372,7 @@ function renderList() {
 const tts = { autoVoice: "", gen: 0, on: false, paused: false, idx: 0, rows: [], cur: null, voices: [] };
 const synth = window.speechSynthesis;
 function ttsPrefs() { try { return JSON.parse(localStorage.getItem("english-notebook-tts")) || {}; } catch { return {}; } }
-function ttsSave() { try { localStorage.setItem("english-notebook-tts", JSON.stringify({ mode: $("ttsMode").value, rate: $("ttsRate").value, voice: $("ttsVoice").value, repeat: $("ttsRepeat").checked })); } catch {} }
+function ttsSave() { try { localStorage.setItem("english-notebook-tts", JSON.stringify({ mode: $("ttsMode").value, rate: $("ttsRate").value, voice: $("ttsVoice").value, repeat: $("ttsRepeat").checked, follow: $("ttsFollow").checked })); } catch {} }
 function loadVoices() {
   if (!synth) return;
   tts.voices = synth.getVoices().filter(v => /^en/i.test(v.lang)).sort((a, b) => voiceScore(b) - voiceScore(a));
@@ -437,7 +438,7 @@ function mark(id) {
   if (n) {
     n.classList.add("speaking");
     const r = n.getBoundingClientRect();
-    if (tts.on && (r.top < 0 || r.bottom > innerHeight)) n.scrollIntoView({ behavior: "smooth", block: "center" });
+    if (tts.on && $("ttsFollow").checked && (r.top < 0 || r.bottom > innerHeight)) n.scrollIntoView({ behavior: "smooth", block: "center" });
   }
 }
 function playOne(i) {
@@ -453,7 +454,7 @@ function playStep() {
   if (!tts.on) return;
   if (tts.idx >= tts.rows.length) { stopAll(); return; }
   const i = tts.rows[tts.idx], pos = items.length ? visible().findIndex(r => r.id === i.id) : -1;
-  if (pos >= 0) { // move to the page holding this entry
+  if (pos >= 0 && $("ttsFollow").checked) { // move to the page holding this entry
     const total = visible().length;
     for (let p = 1; ; p++) { page = p; const b = pageBounds(total); if (pos < b.end || p >= b.pages) break; }
     if (!document.querySelector(`.entry[data-id="${CSS.escape(i.id)}"]`)) renderList();
@@ -470,13 +471,15 @@ $("ttsPlay").addEventListener("click", () => {
   if (tts.on && tts.paused) { tts.paused = false; hush(); playStep(); return; } // restart current entry
   stopAll();
   const rows = visible(), b = pageBounds(rows.length);
-  tts.rows = rows; tts.idx = Math.min(b.start, Math.max(0, rows.length - 1)); tts.on = true;
+  const inView = [...document.querySelectorAll("#list .entry")].find(n => n.getBoundingClientRect().bottom > 0);
+  const startIdx = inView ? rows.findIndex(r => r.id === inView.dataset.id) : -1;
+  tts.rows = rows; tts.idx = startIdx >= 0 ? startIdx : Math.min(b.start, Math.max(0, rows.length - 1)); tts.on = true;
   if (rows.length) playStep(); else stopAll();
 });
 $("ttsPause").addEventListener("click", () => { tts.paused = true; hush(); ttsButtons(); });
 $("ttsStop").addEventListener("click", stopAll);
-{ const p = ttsPrefs(); if (p.mode) $("ttsMode").value = p.mode; if (p.rate) $("ttsRate").value = p.rate; $("ttsRepeat").checked = !!p.repeat; }
-for (const id of ["ttsMode", "ttsRate", "ttsVoice", "ttsRepeat"]) $(id).addEventListener("change", ttsSave);
+{ const p = ttsPrefs(); if (p.mode) $("ttsMode").value = p.mode; if (p.rate) $("ttsRate").value = p.rate; $("ttsRepeat").checked = !!p.repeat; $("ttsFollow").checked = !!p.follow; }
+for (const id of ["ttsMode", "ttsRate", "ttsVoice", "ttsRepeat", "ttsFollow"]) $(id).addEventListener("change", ttsSave);
 $("ttsVoice").addEventListener("change", () => { tts.autoVoice = ""; });
 if (synth) { loadVoices(); synth.addEventListener?.("voiceschanged", loadVoices); } else $("tts").hidden = true;
 

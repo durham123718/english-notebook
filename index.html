@@ -293,7 +293,7 @@ function extras(i) {
 }
 
 function pageNumbers(pages) {
-  const want = new Set([1, pages, page - 1, page, page + 1]);
+  const want = new Set(Array.from({ length: pages }, (_, k) => k + 1)); // show every page number
   const out = []; let last = 0;
   for (let n = 1; n <= pages; n++) {
     if (!want.has(n)) continue;

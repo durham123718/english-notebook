@@ -368,7 +368,7 @@ function renderList() {
 }
 
 // listening (Web Speech API)
-const tts = { on: false, paused: false, idx: 0, rows: [], cur: null, voices: [] };
+const tts = { gen: 0, on: false, paused: false, idx: 0, rows: [], cur: null, voices: [] };
 const synth = window.speechSynthesis;
 function ttsPrefs() { try { return JSON.parse(localStorage.getItem("english-notebook-tts")) || {}; } catch { return {}; } }
 function ttsSave() { try { localStorage.setItem("english-notebook-tts", JSON.stringify({ mode: $("ttsMode").value, rate: $("ttsRate").value, voice: $("ttsVoice").value, repeat: $("ttsRepeat").checked })); } catch {} }
@@ -404,14 +404,18 @@ function lines(i) {
 }
 function speak(texts, done) {
   const queue = texts.filter(Boolean); let n = 0;
+  const gen = ++tts.gen; // callbacks from a cancelled run must not continue it
   const next = () => {
+    if (gen !== tts.gen) return;
     if (n >= queue.length) { done && done(); return; }
     const u = new SpeechSynthesisUtterance(queue[n++]);
     const v = tts.voices.find(v => v.name === $("ttsVoice").value) || tts.voices[0];
     u.lang = v ? v.lang : "en-US"; if (v) try { u.voice = v; } catch {}
     u.rate = +$("ttsRate").value;
-    u.onend = () => setTimeout(next, 350);
-    u.onerror = e => { if (e.error !== "interrupted" && e.error !== "canceled") next(); };
+    let ended = false; // Safari fires onend after cancel(), and some browsers fire both events
+    const fin = () => { if (ended) return; ended = true; setTimeout(next, 350); };
+    u.onend = fin;
+    u.onerror = e => { if (e.error !== "interrupted" && e.error !== "canceled") fin(); };
     synth.speak(u);
   };
   next();
@@ -420,7 +424,11 @@ function mark(id) {
   tts.cur = id;
   document.querySelectorAll(".entry.speaking").forEach(n => n.classList.remove("speaking"));
   const n = id && document.querySelector(`.entry[data-id="${CSS.escape(id)}"]`);
-  if (n) { n.classList.add("speaking"); n.scrollIntoView({ behavior: "smooth", block: "center" }); }
+  if (n) {
+    n.classList.add("speaking");
+    const r = n.getBoundingClientRect();
+    if (tts.on && (r.top < 0 || r.bottom > innerHeight)) n.scrollIntoView({ behavior: "smooth", block: "center" });
+  }
 }
 function playOne(i) {
   if (!synth) return notice("이 브라우저는 음성 재생을 지원하지 않아요.");
@@ -443,18 +451,19 @@ function playStep() {
   mark(i.id); ttsButtons();
   speak(lines(i), () => { if (!tts.on || tts.paused) return; tts.idx++; playStep(); });
 }
+function hush() { tts.gen++; if (synth) synth.cancel(); }
 function stopAll() {
-  tts.on = false; tts.paused = false; if (synth) synth.cancel(); mark(null); ttsButtons();
+  tts.gen++; tts.on = false; tts.paused = false; if (synth) synth.cancel(); mark(null); ttsButtons();
 }
 $("ttsPlay").addEventListener("click", () => {
   if (!synth) return notice("이 브라우저는 음성 재생을 지원하지 않아요.");
-  if (tts.on && tts.paused) { tts.paused = false; synth.cancel(); playStep(); return; } // restart current entry
+  if (tts.on && tts.paused) { tts.paused = false; hush(); playStep(); return; } // restart current entry
   stopAll();
   const rows = visible(), b = pageBounds(rows.length);
   tts.rows = rows; tts.idx = Math.min(b.start, Math.max(0, rows.length - 1)); tts.on = true;
   if (rows.length) playStep(); else stopAll();
 });
-$("ttsPause").addEventListener("click", () => { tts.paused = true; synth.cancel(); ttsButtons(); });
+$("ttsPause").addEventListener("click", () => { tts.paused = true; hush(); ttsButtons(); });
 $("ttsStop").addEventListener("click", stopAll);
 { const p = ttsPrefs(); if (p.mode) $("ttsMode").value = p.mode; if (p.rate) $("ttsRate").value = p.rate; $("ttsRepeat").checked = !!p.repeat; }
 for (const id of ["ttsMode", "ttsRate", "ttsVoice", "ttsRepeat"]) $(id).addEventListener("change", ttsSave);

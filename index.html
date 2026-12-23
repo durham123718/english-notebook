@@ -368,15 +368,16 @@ function renderList() {
 }
 
 // listening (Web Speech API)
-const tts = { gen: 0, on: false, paused: false, idx: 0, rows: [], cur: null, voices: [] };
+const tts = { autoVoice: "", gen: 0, on: false, paused: false, idx: 0, rows: [], cur: null, voices: [] };
 const synth = window.speechSynthesis;
 function ttsPrefs() { try { return JSON.parse(localStorage.getItem("english-notebook-tts")) || {}; } catch { return {}; } }
 function ttsSave() { try { localStorage.setItem("english-notebook-tts", JSON.stringify({ mode: $("ttsMode").value, rate: $("ttsRate").value, voice: $("ttsVoice").value, repeat: $("ttsRepeat").checked })); } catch {} }
 function loadVoices() {
   if (!synth) return;
   tts.voices = synth.getVoices().filter(v => /^en/i.test(v.lang)).sort((a, b) => voiceScore(b) - voiceScore(a));
-  const sel = $("ttsVoice"), want = ttsPrefs().voice || sel.value; sel.textContent = "";
-  sel.append(el("option", { value: "", text: tts.voices[0] ? `자동: 가장 자연스러운 음성 (${tts.voices[0].name})` : "기본 영어 음성" }));
+  const sel = $("ttsVoice"), want = sel.value || ttsPrefs().voice; sel.textContent = "";
+  const auto = tts.autoVoice || (tts.voices[0] && tts.voices[0].name);
+  sel.append(el("option", { value: "", text: auto ? `자동: 가장 자연스러운 음성 (${auto})` : "기본 영어 음성" }));
   for (const v of tts.voices) sel.append(el("option", { value: v.name, text: `${voiceScore(v) >= 60 ? "⭐ " : ""}${v.name} (${v.lang})` }));
   if ([...sel.options].some(o => o.value === want)) sel.value = want;
 }
@@ -395,6 +396,15 @@ function voiceScore(v) {
   if (/en-US|en-GB/i.test(v.lang)) sc += 5;
   return sc;
 }
+// Lock the voice: browsers add voices over time (voiceschanged), which would
+// otherwise make the "auto" choice switch speakers between sentences.
+function currentVoice() {
+  const all = synth.getVoices();
+  const want = $("ttsVoice").value || tts.autoVoice;
+  let v = want && all.find(x => x.name === want);
+  if (!v && !$("ttsVoice").value) { v = tts.voices[0]; if (v) tts.autoVoice = v.name; }
+  return v || null;
+}
 function lines(i) {
   const m = $("ttsMode").value, out = [];
   if (m === "both" && i.said) out.push(i.said);
@@ -409,7 +419,7 @@ function speak(texts, done) {
     if (gen !== tts.gen) return;
     if (n >= queue.length) { done && done(); return; }
     const u = new SpeechSynthesisUtterance(queue[n++]);
-    const v = tts.voices.find(v => v.name === $("ttsVoice").value) || tts.voices[0];
+    const v = currentVoice();
     u.lang = v ? v.lang : "en-US"; if (v) try { u.voice = v; } catch {}
     u.rate = +$("ttsRate").value;
     let ended = false; // Safari fires onend after cancel(), and some browsers fire both events
@@ -467,6 +477,7 @@ $("ttsPause").addEventListener("click", () => { tts.paused = true; hush(); ttsBu
 $("ttsStop").addEventListener("click", stopAll);
 { const p = ttsPrefs(); if (p.mode) $("ttsMode").value = p.mode; if (p.rate) $("ttsRate").value = p.rate; $("ttsRepeat").checked = !!p.repeat; }
 for (const id of ["ttsMode", "ttsRate", "ttsVoice", "ttsRepeat"]) $(id).addEventListener("change", ttsSave);
+$("ttsVoice").addEventListener("change", () => { tts.autoVoice = ""; });
 if (synth) { loadVoices(); synth.addEventListener?.("voiceschanged", loadVoices); } else $("tts").hidden = true;
 
 // drill
